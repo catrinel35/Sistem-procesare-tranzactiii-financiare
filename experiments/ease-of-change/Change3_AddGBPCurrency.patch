@@ -1,0 +1,114 @@
+diff --git a/antipattern/src/main/java/org/financiar/BankingPlatform.java b/antipattern/src/main/java/org/financiar/BankingPlatform.java
+index b0f8184..47d4193 100644
+--- a/antipattern/src/main/java/org/financiar/BankingPlatform.java
++++ b/antipattern/src/main/java/org/financiar/BankingPlatform.java
+@@ -329,6 +329,7 @@ public class BankingPlatform {
+             case RON -> new BigDecimal("1.0000");
+             case EUR -> new BigDecimal("5.3000");
+             case USD -> new BigDecimal("4.6000");
++            case GBP -> new BigDecimal("6.0000");
+         };
+     }
+ 
+@@ -390,7 +391,7 @@ public class BankingPlatform {
+     }
+ 
+     public enum Currency {
+-        RON, EUR, USD
++        RON, EUR, USD, GBP
+     }
+ 
+     public enum TransactionStatus {
+diff --git a/antipattern/src/main/java/org/financiar/Main.java b/antipattern/src/main/java/org/financiar/Main.java
+index 31513e7..afd141b 100644
+--- a/antipattern/src/main/java/org/financiar/Main.java
++++ b/antipattern/src/main/java/org/financiar/Main.java
+@@ -44,7 +44,7 @@ public class Main {
+         String id = readLine("Account ID: ");
+         String owner = readLine("Owner: ");
+         String type = readLine("Account type (CURRENT, SAVINGS, BUSINESS): ");
+-        String currency = readLine("Currency (RON, EUR, USD): ");
++        String currency = readLine("Currency (RON, EUR, USD, GBP): ");
+         BigDecimal balance = readAmount("Opening balance: ");
+ 
+         try {
+@@ -67,7 +67,7 @@ public class Main {
+             }
+         }
+ 
+-        String currency = readLine("Currency (RON, EUR, USD): ");
++        String currency = readLine("Currency (RON, EUR, USD, GBP): ");
+         BigDecimal amount = readAmount("Amount: ");
+         BankingPlatform.TransactionRequest request =
+                 new BankingPlatform.TransactionRequest(
+diff --git a/pattern/src/main/java/org/financiar/controller/BankingController.java b/pattern/src/main/java/org/financiar/controller/BankingController.java
+index ae57fd4..5649b7c 100644
+--- a/pattern/src/main/java/org/financiar/controller/BankingController.java
++++ b/pattern/src/main/java/org/financiar/controller/BankingController.java
+@@ -46,7 +46,7 @@ public final class BankingController {
+         String id = view.readLine("Account ID: ");
+         String owner = view.readLine("Owner: ");
+         String type = view.readLine("Account type (CURRENT, SAVINGS, BUSINESS): ");
+-        String currency = view.readLine("Currency (RON, EUR, USD): ");
++        String currency = view.readLine("Currency (RON, EUR, USD, GBP): ");
+         BigDecimal balance = view.readAmount("Opening balance: ");
+ 
+         try {
+@@ -60,7 +60,7 @@ public final class BankingController {
+     private void process(TransactionType type) {
+         String from = type == TransactionType.DEPOSIT ? null : view.readLine("Source account ID: ");
+         String to = type == TransactionType.WITHDRAWAL ? null : view.readLine("Destination account ID: ");
+-        String currency = view.readLine("Currency (RON, EUR, USD): ");
++        String currency = view.readLine("Currency (RON, EUR, USD, GBP): ");
+         BigDecimal amount = view.readAmount("Amount: ");
+ 
+         view.show(service.process(new TransactionRequest(
+diff --git a/pattern/src/main/java/org/financiar/model/enums/Currency.java b/pattern/src/main/java/org/financiar/model/enums/Currency.java
+index bf4844d..f85c994 100644
+--- a/pattern/src/main/java/org/financiar/model/enums/Currency.java
++++ b/pattern/src/main/java/org/financiar/model/enums/Currency.java
+@@ -5,7 +5,8 @@ import java.util.Optional;
+ public enum Currency {
+     RON,
+     EUR,
+-    USD;
++    USD,
++    GBP;
+ 
+     public static Optional<Currency> parse(String code) {
+         if (code == null) {
+diff --git a/pattern/src/main/java/org/financiar/rates/FixedRateFeed.java b/pattern/src/main/java/org/financiar/rates/FixedRateFeed.java
+index 442a723..5a0c8e7 100644
+--- a/pattern/src/main/java/org/financiar/rates/FixedRateFeed.java
++++ b/pattern/src/main/java/org/financiar/rates/FixedRateFeed.java
+@@ -10,7 +10,8 @@ public final class FixedRateFeed {
+     private static final Map<String, String> QUOTES = Map.of(
+             "RON/RON", "1.0000",
+             "EUR/RON", "5.3000",
+-            "USD/RON", "4.6000");
++            "USD/RON", "4.6000",
++            "GBP/RON", "6.0000");
+ 
+     /** Returnează cursul ca text sau null dacă perechea nu există. */
+     public String quote(String pair) {
+diff --git a/tests/src/test/java/org/financiar/tests/BankContractTests.java b/tests/src/test/java/org/financiar/tests/BankContractTests.java
+index cc1801c..5314269 100644
+--- a/tests/src/test/java/org/financiar/tests/BankContractTests.java
++++ b/tests/src/test/java/org/financiar/tests/BankContractTests.java
+@@ -473,6 +473,16 @@ abstract class BankContractTests {
+         }
+     }
+ 
++    @Test
++    void exchangesPounds() {
++        bank.open("GBP", "CURRENT", "GBP", "1000");
++
++        assertCompleted(bank.process("a", "EXCHANGE", "GBP", "RON2", "100", "GBP"), "1.00");
++        assertBalance("RON2", "600");
++        assertCompleted(bank.process("b", "EXCHANGE", "EUR", "GBP", "60", "EUR"), "1.00");
++        assertBalance("GBP", "952");
++    }
++
+     private void withdraw(int times) {
+         for (int i = 0; i < times; i++) {
+             assertCompleted(bank.process("w" + i, "WITHDRAWAL", "RON1", null, "100", "RON"), "0");

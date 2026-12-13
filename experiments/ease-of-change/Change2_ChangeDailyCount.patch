@@ -1,0 +1,114 @@
+diff --git a/antipattern/src/main/java/org/financiar/BankingPlatform.java b/antipattern/src/main/java/org/financiar/BankingPlatform.java
+index b0f8184..8e77812 100644
+--- a/antipattern/src/main/java/org/financiar/BankingPlatform.java
++++ b/antipattern/src/main/java/org/financiar/BankingPlatform.java
+@@ -126,6 +126,9 @@ public class BankingPlatform {
+             if (recentOutgoingCount(from, now) >= 5) {
+                 return reject(request, type, now, "FRAUD_SUSPECTED");
+             }
++            if (outgoingCountToday(from, now) >= 10) {
++                return reject(request, type, now, "DAILY_COUNT_EXCEEDED");
++            }
+         }
+ 
+         BigDecimal fee = fee(type, from, amount);
+@@ -279,6 +282,14 @@ public class BankingPlatform {
+                 .count();
+     }
+ 
++    private long outgoingCountToday(Account from, Instant now) {
++        LocalDate today = now.atZone(ZoneOffset.UTC).toLocalDate();
++        return from.outgoing.stream()
++                .filter(tx -> tx.status == TransactionStatus.COMPLETED
++                        && tx.completedAt.atZone(ZoneOffset.UTC).toLocalDate().equals(today))
++                .count();
++    }
++
+     private static boolean currencyMatches(
+             String requested, Account from, Account to, TransactionType type) {
+         if (requested == null) {
+diff --git a/pattern/src/main/java/org/financiar/check/DailyCountCheck.java b/pattern/src/main/java/org/financiar/check/DailyCountCheck.java
+new file mode 100644
+index 0000000..8f3ce9e
+--- /dev/null
++++ b/pattern/src/main/java/org/financiar/check/DailyCountCheck.java
+@@ -0,0 +1,25 @@
++package org.financiar.check;
++
++import org.financiar.model.enums.RejectionReason;
++
++import java.time.Instant;
++import java.time.LocalDate;
++import java.time.ZoneOffset;
++import java.util.Optional;
++
++public final class DailyCountCheck extends TransactionCheck {
++    private static final int MAX_PER_DAY = 10;
++
++    @Override
++    protected Optional<RejectionReason> evaluate(CheckContext context) {
++        LocalDate today = utcDay(context.now());
++        long count = context.from().outgoing().stream()
++                .filter(record -> record.isCompleted() && utcDay(record.time()).equals(today))
++                .count();
++        return count >= MAX_PER_DAY ? Optional.of(RejectionReason.DAILY_COUNT_EXCEEDED) : Optional.empty();
++    }
++
++    private static LocalDate utcDay(Instant time) {
++        return time.atOffset(ZoneOffset.UTC).toLocalDate();
++    }
++}
+diff --git a/pattern/src/main/java/org/financiar/check/TransactionCheck.java b/pattern/src/main/java/org/financiar/check/TransactionCheck.java
+index e1a738d..ace1961 100644
+--- a/pattern/src/main/java/org/financiar/check/TransactionCheck.java
++++ b/pattern/src/main/java/org/financiar/check/TransactionCheck.java
+@@ -19,9 +19,9 @@ public abstract class TransactionCheck {
+         return first;
+     }
+ 
+-    /** Ordinea din specificație: limită zilnică, fraudă, sold insuficient. */
++    /** Ordinea din specificație: limită zilnică, fraudă, număr zilnic, sold insuficient. */
+     public static TransactionCheck standard() {
+-        return chain(new DailyLimitCheck(), new FraudCheck(), new SufficientFundsCheck());
++        return chain(new DailyLimitCheck(), new FraudCheck(), new DailyCountCheck(), new SufficientFundsCheck());
+     }
+ 
+     public final Optional<RejectionReason> check(CheckContext context) {
+diff --git a/pattern/src/main/java/org/financiar/model/enums/RejectionReason.java b/pattern/src/main/java/org/financiar/model/enums/RejectionReason.java
+index f55f441..9272243 100644
+--- a/pattern/src/main/java/org/financiar/model/enums/RejectionReason.java
++++ b/pattern/src/main/java/org/financiar/model/enums/RejectionReason.java
+@@ -9,6 +9,7 @@ public enum RejectionReason {
+     SAME_CURRENCY,
+     DAILY_LIMIT_EXCEEDED,
+     FRAUD_SUSPECTED,
++    DAILY_COUNT_EXCEEDED,
+     INSUFFICIENT_FUNDS,
+     UNKNOWN_REQUEST,
+     NOT_CANCELLABLE,
+diff --git a/tests/src/test/java/org/financiar/tests/BankContractTests.java b/tests/src/test/java/org/financiar/tests/BankContractTests.java
+index cc1801c..7aa5d65 100644
+--- a/tests/src/test/java/org/financiar/tests/BankContractTests.java
++++ b/tests/src/test/java/org/financiar/tests/BankContractTests.java
+@@ -473,6 +473,21 @@ abstract class BankContractTests {
+         }
+     }
+ 
++    @Test
++    void eleventhOutgoingTransactionInADayIsRejected() {
++        for (int i = 0; i < 10; i++) {
++            assertCompleted(bank.process("w" + i, "WITHDRAWAL", "RON1", null, "100", "RON"), "0");
++            clock.advance(Duration.ofMinutes(15));
++        }
++        assertRejected(bank.process("x", "WITHDRAWAL", "RON1", null, "100", "RON"), "DAILY_COUNT_EXCEEDED");
++
++        bank.cancel("w0", "mistake");
++        assertCompleted(bank.process("y", "WITHDRAWAL", "RON1", null, "100", "RON"), "0");
++
++        clock.advance(Duration.ofHours(14));
++        assertCompleted(bank.process("z", "WITHDRAWAL", "RON1", null, "100", "RON"), "0");
++    }
++
+     private void withdraw(int times) {
+         for (int i = 0; i < times; i++) {
+             assertCompleted(bank.process("w" + i, "WITHDRAWAL", "RON1", null, "100", "RON"), "0");

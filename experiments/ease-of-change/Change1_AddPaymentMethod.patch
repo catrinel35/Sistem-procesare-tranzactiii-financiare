@@ -1,0 +1,294 @@
+diff --git a/antipattern/src/main/java/org/financiar/BankingPlatform.java b/antipattern/src/main/java/org/financiar/BankingPlatform.java
+index b0f8184..c720523 100644
+--- a/antipattern/src/main/java/org/financiar/BankingPlatform.java
++++ b/antipattern/src/main/java/org/financiar/BankingPlatform.java
+@@ -139,7 +139,7 @@ public class BankingPlatform {
+ 
+         if (type == TransactionType.DEPOSIT) {
+             to.balance = to.balance.add(amount);
+-        } else if (type == TransactionType.WITHDRAWAL) {
++        } else if (type == TransactionType.WITHDRAWAL || type == TransactionType.PAYMENT) {
+             from.balance = from.balance.subtract(amount).subtract(fee);
+         } else {
+             from.balance = from.balance.subtract(amount).subtract(fee);
+@@ -186,7 +186,8 @@ public class BankingPlatform {
+ 
+         if (transaction.type == TransactionType.DEPOSIT) {
+             to.balance = to.balance.subtract(amount);
+-        } else if (transaction.type == TransactionType.WITHDRAWAL) {
++        } else if (transaction.type == TransactionType.WITHDRAWAL
++                || transaction.type == TransactionType.PAYMENT) {
+             from.balance = from.balance.add(amount).add(transaction.fee);
+         } else {
+             to.balance = to.balance.subtract(transaction.creditedAmount);
+@@ -241,7 +242,7 @@ public class BankingPlatform {
+         List<String> ids = new ArrayList<>();
+         if (type == TransactionType.DEPOSIT) {
+             addIfPresent(ids, request.to());
+-        } else if (type == TransactionType.WITHDRAWAL) {
++        } else if (type == TransactionType.WITHDRAWAL || type == TransactionType.PAYMENT) {
+             addIfPresent(ids, request.from());
+         } else if (type == TransactionType.TRANSFER || type == TransactionType.EXCHANGE) {
+             addIfPresent(ids, request.from());
+@@ -286,7 +287,7 @@ public class BankingPlatform {
+         }
+         return switch (type) {
+             case DEPOSIT -> requested.equals(fromCurrency(to));
+-            case WITHDRAWAL -> requested.equals(fromCurrency(from));
++            case WITHDRAWAL, PAYMENT -> requested.equals(fromCurrency(from));
+             case TRANSFER -> requested.equals(fromCurrency(from))
+                     && requested.equals(fromCurrency(to));
+             case EXCHANGE -> requested.equals(fromCurrency(from));
+@@ -304,6 +305,7 @@ public class BankingPlatform {
+                     ? new BigDecimal("2.00") : ZERO;
+             case TRANSFER -> transferFee(from.type, amount);
+             case EXCHANGE -> percentageFee(amount, new BigDecimal("0.01"));
++            case PAYMENT -> ONE;
+         };
+     }
+ 
+@@ -369,6 +371,7 @@ public class BankingPlatform {
+ 
+     private static boolean requiresFrom(TransactionType type) {
+         return type == TransactionType.WITHDRAWAL
++                || type == TransactionType.PAYMENT
+                 || type == TransactionType.TRANSFER
+                 || type == TransactionType.EXCHANGE;
+     }
+@@ -381,6 +384,7 @@ public class BankingPlatform {
+ 
+     private static boolean isOutgoing(TransactionType type) {
+         return type == TransactionType.WITHDRAWAL
++                || type == TransactionType.PAYMENT
+                 || type == TransactionType.TRANSFER
+                 || type == TransactionType.EXCHANGE;
+     }
+@@ -428,7 +432,7 @@ public class BankingPlatform {
+     }
+ 
+     private enum TransactionType {
+-        DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE
++        DEPOSIT, WITHDRAWAL, TRANSFER, EXCHANGE, PAYMENT
+     }
+ 
+     private static final class Account {
+diff --git a/antipattern/src/main/java/org/financiar/Main.java b/antipattern/src/main/java/org/financiar/Main.java
+index 31513e7..1d054d6 100644
+--- a/antipattern/src/main/java/org/financiar/Main.java
++++ b/antipattern/src/main/java/org/financiar/Main.java
+@@ -22,6 +22,7 @@ public class Main {
+                     6. Account inquiry
+                     7. Transaction history
+                     8. Cancel transaction
++                    9. Pay a bill
+                     0. Exit""");
+ 
+             switch (readLine("Choose an option: ")) {
+@@ -33,6 +34,7 @@ public class Main {
+                 case "6" -> inquire();
+                 case "7" -> showHistory();
+                 case "8" -> cancel();
++                case "9" -> process("PAYMENT");
+                 case "0" -> running = false;
+                 default -> System.out.println("Unknown menu option.");
+             }
+@@ -60,7 +62,7 @@ public class Main {
+         String to = null;
+         switch (type) {
+             case "DEPOSIT" -> to = readLine("Destination account ID: ");
+-            case "WITHDRAWAL" -> from = readLine("Source account ID: ");
++            case "WITHDRAWAL", "PAYMENT" -> from = readLine("Source account ID: ");
+             default -> {
+                 from = readLine("Source account ID: ");
+                 to = readLine("Destination account ID: ");
+diff --git a/pattern/src/main/java/org/financiar/controller/BankingController.java b/pattern/src/main/java/org/financiar/controller/BankingController.java
+index ae57fd4..57fb3a6 100644
+--- a/pattern/src/main/java/org/financiar/controller/BankingController.java
++++ b/pattern/src/main/java/org/financiar/controller/BankingController.java
+@@ -35,6 +35,7 @@ public final class BankingController {
+                 case "6" -> inquire();
+                 case "7" -> showHistory();
+                 case "8" -> cancel();
++                case "9" -> process(TransactionType.PAYMENT);
+                 case "0" -> running = false;
+                 default -> view.show("Unknown menu option.");
+             }
+@@ -59,7 +60,8 @@ public final class BankingController {
+ 
+     private void process(TransactionType type) {
+         String from = type == TransactionType.DEPOSIT ? null : view.readLine("Source account ID: ");
+-        String to = type == TransactionType.WITHDRAWAL ? null : view.readLine("Destination account ID: ");
++        String to = type == TransactionType.WITHDRAWAL || type == TransactionType.PAYMENT
++                ? null : view.readLine("Destination account ID: ");
+         String currency = view.readLine("Currency (RON, EUR, USD): ");
+         BigDecimal amount = view.readAmount("Amount: ");
+ 
+diff --git a/pattern/src/main/java/org/financiar/handler/PaymentHandler.java b/pattern/src/main/java/org/financiar/handler/PaymentHandler.java
+new file mode 100644
+index 0000000..65554e8
+--- /dev/null
++++ b/pattern/src/main/java/org/financiar/handler/PaymentHandler.java
+@@ -0,0 +1,58 @@
++package org.financiar.handler;
++
++import org.financiar.model.Account;
++import org.financiar.model.Money;
++import org.financiar.model.TransactionRecord;
++import org.financiar.model.TransactionRequest;
++import org.financiar.model.enums.RejectionReason;
++import org.financiar.model.enums.TransactionType;
++
++import java.math.BigDecimal;
++import java.util.Optional;
++
++public final class PaymentHandler implements TransactionHandler {
++    private static final BigDecimal FEE = new BigDecimal("1.00");
++
++    @Override
++    public TransactionType type() {
++        return TransactionType.PAYMENT;
++    }
++
++    @Override
++    public boolean usesSource() {
++        return true;
++    }
++
++    @Override
++    public boolean usesDestination() {
++        return false;
++    }
++
++    @Override
++    public Optional<RejectionReason> validate(TransactionRequest request, Account from, Account to) {
++        if (from == null) {
++            return Optional.of(RejectionReason.ACCOUNT_NOT_FOUND);
++        }
++        if (!from.currency().name().equals(request.currency())) {
++            return Optional.of(RejectionReason.CURRENCY_MISMATCH);
++        }
++        return Optional.empty();
++    }
++
++    @Override
++    public Money fee(Account from, Money amount) {
++        return new Money(FEE, amount.currency());
++    }
++
++    @Override
++    public Money execute(Account from, Account to, Money amount, Money fee) {
++        from.debit(amount.plus(fee));
++        return amount;
++    }
++
++    @Override
++    public boolean undo(TransactionRecord record, Account from, Account to) {
++        from.credit(record.amount().plus(record.fee()));
++        return true;
++    }
++}
+diff --git a/pattern/src/main/java/org/financiar/handler/TransactionHandlerFactory.java b/pattern/src/main/java/org/financiar/handler/TransactionHandlerFactory.java
+index dafc3f8..1205d9c 100644
+--- a/pattern/src/main/java/org/financiar/handler/TransactionHandlerFactory.java
++++ b/pattern/src/main/java/org/financiar/handler/TransactionHandlerFactory.java
+@@ -19,6 +19,7 @@ public final class TransactionHandlerFactory {
+             case WITHDRAWAL -> new WithdrawalHandler();
+             case TRANSFER -> new TransferHandler();
+             case EXCHANGE -> new ExchangeHandler(rates);
++            case PAYMENT -> new PaymentHandler();
+         };
+     }
+ }
+diff --git a/pattern/src/main/java/org/financiar/model/enums/TransactionType.java b/pattern/src/main/java/org/financiar/model/enums/TransactionType.java
+index 88e4268..1b6bc48 100644
+--- a/pattern/src/main/java/org/financiar/model/enums/TransactionType.java
++++ b/pattern/src/main/java/org/financiar/model/enums/TransactionType.java
+@@ -7,7 +7,8 @@ public enum TransactionType {
+     DEPOSIT(false),
+     WITHDRAWAL(true),
+     TRANSFER(true),
+-    EXCHANGE(true);
++    EXCHANGE(true),
++    PAYMENT(true);
+ 
+     private final boolean outgoing;
+ 
+diff --git a/pattern/src/main/java/org/financiar/view/ConsoleView.java b/pattern/src/main/java/org/financiar/view/ConsoleView.java
+index 33eb357..1d69689 100644
+--- a/pattern/src/main/java/org/financiar/view/ConsoleView.java
++++ b/pattern/src/main/java/org/financiar/view/ConsoleView.java
+@@ -27,6 +27,7 @@ public final class ConsoleView {
+                 6. Account inquiry
+                 7. Transaction history
+                 8. Cancel transaction
++                9. Pay a bill
+                 0. Exit""");
+     }
+ 
+diff --git a/tests/src/test/java/org/financiar/tests/BankContractTests.java b/tests/src/test/java/org/financiar/tests/BankContractTests.java
+index cc1801c..70b5886 100644
+--- a/tests/src/test/java/org/financiar/tests/BankContractTests.java
++++ b/tests/src/test/java/org/financiar/tests/BankContractTests.java
+@@ -473,6 +473,49 @@ abstract class BankContractTests {
+         }
+     }
+ 
++    @Nested
++    @DisplayName("Payments")
++    class Payments {
++
++        @Test
++        void chargesTheFixedFeeAndIgnoresTheDestination() {
++            assertCompleted(bank.process("p", "PAYMENT", "SAV", "RON1", "500", "RON"), "1.00");
++
++            assertBalance("SAV", "19499");
++            assertBalance("RON1", "20000");
++            assertThat(bank.history("SAV")).hasSize(1);
++            assertThat(bank.history("RON1")).isEmpty();
++        }
++
++        @ParameterizedTest
++        @CsvSource({
++                "NOPE, 1,     RON, ACCOUNT_NOT_FOUND",
++                ",     1,     RON, ACCOUNT_NOT_FOUND",
++                "RON1, 1,     EUR, CURRENCY_MISMATCH",
++                "RON1, 10001, RON, DAILY_LIMIT_EXCEEDED",
++                "EUR,  1000,  EUR, INSUFFICIENT_FUNDS"
++        })
++        void followsTheOutgoingRules(String from, String amount, String currency, String reason) {
++            assertRejected(bank.process("p", "PAYMENT", from, null, amount, currency), reason);
++        }
++
++        @Test
++        void countsTowardsFraud() {
++            for (int i = 0; i < 5; i++) {
++                assertCompleted(bank.process("p" + i, "PAYMENT", "RON1", null, "1", "RON"), "1.00");
++            }
++            assertRejected(bank.process("w", "WITHDRAWAL", "RON1", null, "100", "RON"), "FRAUD_SUSPECTED");
++        }
++
++        @Test
++        void cancellationReturnsTheAmountAndFee() {
++            bank.process("p", "PAYMENT", "RON1", null, "500", "RON");
++
++            assertThat(bank.cancel("p", "mistake").status()).isEqualTo("CANCELLED");
++            assertBalance("RON1", "20000");
++        }
++    }
++
+     private void withdraw(int times) {
+         for (int i = 0; i < times; i++) {
+             assertCompleted(bank.process("w" + i, "WITHDRAWAL", "RON1", null, "100", "RON"), "0");
+diff --git a/tests/src/test/java/org/financiar/tests/BankingControllerTests.java b/tests/src/test/java/org/financiar/tests/BankingControllerTests.java
+index 15b85ae..123d7a2 100644
+--- a/tests/src/test/java/org/financiar/tests/BankingControllerTests.java
++++ b/tests/src/test/java/org/financiar/tests/BankingControllerTests.java
+@@ -55,7 +55,7 @@ class BankingControllerTests {
+ 
+     @Test
+     void invalidInputShowsAMessageAndTheMenuContinues() {
+-        assertThat(run("9")).contains("Unknown menu option.", "Goodbye.");
++        assertThat(run("x")).contains("Unknown menu option.", "Goodbye.");
+         assertThat(run("1", "A", "Ana", "CURRENT", "XXX", "0"))
+                 .contains("Could not create account: Unknown currency: XXX", "Goodbye.");
+         assertThat(run("1", "A", "Ana", "CURRENT", "RON", "abc", "10"))
