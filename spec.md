@@ -152,6 +152,7 @@ Nu există o interfață comună `TransactionService` în cod. Cele două clase 
 | Coduri de respingere | Enumerarea `RejectionReason` | Texte scrise direct în cod |
 | Ceas injectabil (`Clock`) | Constructorul `PatternsTransactionService(Clock)` | Constructorul `BankingPlatform(Clock)` |
 | Concurență | Metode `synchronized` | Metode `synchronized` |
+| Interfața din consolă | `Controller`: `BankingController` leagă `ConsoleView` (citire și afișare) de serviciu; `Main` doar creează obiectele | Meniul, citirea, afișarea și apelurile sunt toate în `Main` |
 
 Testele din modulul `tests`:
 
@@ -160,6 +161,7 @@ Testele din modulul `tests`:
 | `BankContractTests` | Regulile din această specificație: conturi, procesare, respingeri, anulare, istoric, concurență |
 | `PatternTests`, `AntipatternTests` | Rulează `BankContractTests` pentru fiecare variantă |
 | `PatternDesignTests` | Doar varianta A: `Factory`, `Adapter`, cursuri injectate, `Chain of Responsibility`, `Observer` |
+| `BankingControllerTests` | Doar varianta A: `Controller`, cu date de intrare simulate |
 | `MutableClock` | Ceas controlabil pentru limita zilnică, fraudă și fereastra de anulare |
 
 Rulare: `mvn test` (toate testele) sau `mvn test -Pconcurrency` (doar cele de concurență).
