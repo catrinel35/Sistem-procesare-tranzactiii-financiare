@@ -28,6 +28,15 @@ public record Money(BigDecimal amount, Currency currency) implements Comparable<
         return new Money(amount.subtract(other.amount), currency);
     }
 
+    /** Conversie la cursurile fixe din Currency (prin RON), rotunjită la 2 zecimale. */
+    public Money convertTo(Currency target) {
+        if (target == currency) {
+            return this;
+        }
+        BigDecimal converted = amount.multiply(currency.rateToRon()).divide(target.rateToRon(), 2, RoundingMode.HALF_UP);
+        return new Money(converted, target);
+    }
+
     public boolean isZero() {
         return amount.signum() == 0;
     }
@@ -44,7 +53,7 @@ public record Money(BigDecimal amount, Currency currency) implements Comparable<
 
     private void requireSameCurrency(Money other) {
         if (currency != other.currency) {
-            throw new IllegalArgumentException("Different currencies: " + currency + " and " + other.currency);
+            throw new IllegalArgumentException("Monede diferite: " + currency + " și " + other.currency);
         }
     }
 }

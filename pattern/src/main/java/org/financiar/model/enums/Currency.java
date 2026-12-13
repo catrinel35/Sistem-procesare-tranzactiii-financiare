@@ -1,11 +1,22 @@
 package org.financiar.model.enums;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 public enum Currency {
-    RON,
-    EUR,
-    USD;
+    RON("1"),
+    EUR("5.3"),
+    USD("4.6");
+
+    private final BigDecimal rateToRon;
+
+    Currency(String rateToRon) {
+        this.rateToRon = new BigDecimal(rateToRon);
+    }
+
+    public BigDecimal rateToRon() {
+        return rateToRon;
+    }
 
     public static Optional<Currency> parse(String code) {
         if (code == null) {
