@@ -24,7 +24,6 @@ public class BankingPlatform {
     private final Clock clock;
     private final Map<String, Account> accounts = new HashMap<>();
     private final Map<String, Transaction> transactions = new HashMap<>();
-    private final List<HistoryEntry> history = new ArrayList<>();
 
     public BankingPlatform() {
         this(Clock.systemUTC());
@@ -124,7 +123,7 @@ public class BankingPlatform {
             if (limitFailure != null) {
                 return reject(request, type, now, limitFailure);
             }
-            if (recentOutgoingCount(from.id, now) >= 5) {
+            if (recentOutgoingCount(from, now) >= 5) {
                 return reject(request, type, now, "FRAUD_SUSPECTED");
             }
         }
@@ -149,8 +148,12 @@ public class BankingPlatform {
 
         Receipt receipt = new Receipt(requestId, TransactionStatus.COMPLETED.name(), amount,
                 fee, null, now);
-        transactions.put(requestId, new Transaction(request, type, now, fee, credited,
-                TransactionStatus.COMPLETED, receipt));
+        Transaction transaction = new Transaction(request, type, now, fee, credited,
+                TransactionStatus.COMPLETED, receipt);
+        transactions.put(requestId, transaction);
+        if (isOutgoing(type)) {
+            from.outgoing.add(transaction);
+        }
         addHistory(request, type, now, TransactionStatus.COMPLETED.name(), null);
         return receipt;
     }
@@ -203,11 +206,8 @@ public class BankingPlatform {
     }
 
     public synchronized List<HistoryEntry> getHistory(String accountId) {
-        if (accountId == null || !accounts.containsKey(accountId.trim())) {
-            return List.of();
-        }
-        String id = accountId.trim();
-        return history.stream().filter(entry -> entry.accountId().equals(id)).toList();
+        Account account = accountId == null ? null : accounts.get(accountId.trim());
+        return account == null ? List.of() : List.copyOf(account.history);
     }
 
     private Receipt reject(
@@ -230,8 +230,9 @@ public class BankingPlatform {
             TransactionRequest request, TransactionType type, Instant time,
             String event, String detail) {
         for (String id : participantIds(request, type)) {
-            if (accounts.containsKey(id)) {
-                history.add(new HistoryEntry(time, request.requestId(), id, event, detail));
+            Account account = accounts.get(id);
+            if (account != null) {
+                account.history.add(new HistoryEntry(time, request.requestId(), id, event, detail));
             }
         }
     }
@@ -262,24 +263,19 @@ public class BankingPlatform {
         BigDecimal limit = from.type == AccountType.SAVINGS
                 ? new BigDecimal("5000.00") : new BigDecimal("10000.00");
         LocalDate today = now.atZone(ZoneOffset.UTC).toLocalDate();
-        BigDecimal used = transactions.values().stream()
+        BigDecimal used = from.outgoing.stream()
                 .filter(tx -> tx.status == TransactionStatus.COMPLETED
-                        && isOutgoing(tx.type)
-                        && tx.request.from().equals(from.id)
                         && tx.completedAt.atZone(ZoneOffset.UTC).toLocalDate().equals(today))
                 .map(tx -> tx.request.amount())
                 .reduce(ZERO, BigDecimal::add);
         return used.add(amount).compareTo(limit) > 0 ? "DAILY_LIMIT_EXCEEDED" : null;
     }
 
-    private long recentOutgoingCount(String accountId, Instant now) {
+    private long recentOutgoingCount(Account from, Instant now) {
         Instant cutoff = now.minus(FRAUD_WINDOW);
-        return transactions.values().stream()
+        return from.outgoing.stream()
                 .filter(tx -> tx.status == TransactionStatus.COMPLETED
-                        && isOutgoing(tx.type)
-                        && tx.request.from().equals(accountId)
-                        && tx.completedAt.isAfter(cutoff)
-                        && !tx.completedAt.isAfter(now))
+                        && tx.completedAt.isAfter(cutoff))
                 .count();
     }
 
@@ -441,6 +437,8 @@ public class BankingPlatform {
         private final AccountType type;
         private final Currency currency;
         private BigDecimal balance;
+        private final List<Transaction> outgoing = new ArrayList<>();
+        private final List<HistoryEntry> history = new ArrayList<>();
 
         private Account(
                 String id, String owner, AccountType type, Currency currency, BigDecimal balance) {
