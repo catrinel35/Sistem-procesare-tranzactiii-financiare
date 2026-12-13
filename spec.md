@@ -1,11 +1,11 @@
 # Specificația funcțională comună (varianta A și varianta B)
 
-Ambele variante implementează exact această specificație. Testele din `fintx-contract` o verifică.
+Ambele variante implementează exact această specificație. Testele din modulul `tests` o verifică.
 Orice valoare de aici se schimbă doar în acest fișier, **simultan** pentru ambele variante.
 
 ## 1. Funcționalități
 
-| # | Funcționalitate | Operație în `TransactionService` | Descriere |
+| # | Funcționalitate | Operație publică | Descriere |
 |---|---|---|---|
 | 1 | Creare cont (monedă) | `openAccount` | Deschide un cont cu tip, monedă și sold inițial. |
 | 2 | Depunere de bani | `process` (`DEPOSIT`) | Crește soldul unui cont. |
@@ -16,7 +16,7 @@ Orice valoare de aici se schimbă doar în acest fișier, **simultan** pentru am
 | 7 | Anulare tranzacție | `cancel` | Doar în **24 de ore** de la finalizare. |
 | 8 | Schimb valutar | `process` (`EXCHANGE`) | Convertește între două conturi de monede diferite, la curs fix. |
 
-Contractul exact este definit de interfața `TransactionService`; semnăturile se actualizează odată cu codul (vezi secțiunea 11).
+Contractul este dat de operațiile publice de mai sus, prezente în ambele clase principale: `PatternsTransactionService` (varianta A) și `BankingPlatform` (varianta B). Semnăturile se actualizează odată cu codul (vezi secțiunea 11).
 
 ## 2. Tipuri
 
@@ -30,7 +30,7 @@ Contractul exact este definit de interfața `TransactionService`; semnăturile s
 | Regulă | Valoare |
 |---|---|
 | Limită zilnică de ieșiri (extrageri + transferuri + schimburi, fără comisioane), pe zi UTC, în moneda contului | 10.000 la `CURRENT` și `BUSINESS`, 5.000 la `SAVINGS` |
-| Fraudă | A 6-a ieșire în ultima oră (adică deja 5 finalizate) este respinsă |
+| Fraudă | A 6-a ieșire în ultima oră (adică deja 5 finalizate) este respinsă; o ieșire de acum exact o oră nu se mai numără |
 | Comision depunere | 0 |
 | Comision extragere | 2,00 dacă suma < 100; altfel 0 |
 | Comision transfer | `CURRENT` 0,5 %, `BUSINESS` 0,2 %, `SAVINGS` 0; dacă procentul e > 0, minimum 1,00; rotunjire la 2 zecimale (HALF_UP) |
@@ -43,7 +43,7 @@ Contractul exact este definit de interfața `TransactionService`; semnăturile s
 | Monedă | Curs |
 |---|---|
 | `RON` | 1,0000 |
-| `EUR` | 5,0000 |
+| `EUR` | 5,3000 |
 | `USD` | 4,6000 |
 
 Suma primită în contul destinație la schimb valutar:
@@ -52,7 +52,8 @@ Suma primită în contul destinație la schimb valutar:
 sumă_destinație = sumă_sursă × curs(sursă) / curs(destinație)   # rotunjită la 2 zecimale, HALF_UP
 ```
 
-Exemplu: 100,00 EUR → RON = 100 × 5,0 / 1,0 = 500,00 RON; comision 1 % = 1,00 EUR, deci sursa scade cu 101,00 EUR.
+Exemplu: 100,00 EUR → RON = 100 × 5,3 / 1,0 = 530,00 RON; comision 1 % = 1,00 EUR, deci sursa scade cu 101,00 EUR.
+Schimbul este posibil între oricare două monede, inclusiv direct EUR ↔ USD: 100,00 EUR → USD = 100 × 5,3 / 4,6 = 115,22 USD.
 Cursurile vin dintr-o sursă înlocuibilă (în varianta A: `Adapter`; în varianta B: constante în cod). Cursurile nu se schimbă în timpul rulării.
 
 Simplificare: nu se verifică proprietarul conturilor (câmpul `owner` este informativ), deci schimbul valutar este posibil între oricare două conturi.
@@ -70,6 +71,8 @@ Simplificare: nu se verifică proprietarul conturilor (câmpul `owner` este info
 7. Doar pentru ieșiri (`WITHDRAWAL`, `TRANSFER`, `EXCHANGE`): limită zilnică depășită → `DAILY_LIMIT_EXCEEDED`.
 8. Doar pentru ieșiri: fraudă → `FRAUD_SUSPECTED`.
 9. Sold insuficient pentru sumă + comision → `INSUFFICIENT_FUNDS`.
+
+Înainte de validare, textele (ID-uri, tip, monedă) se curăță de spații, iar tipul și moneda se trec la majuscule. Suma se rotunjește la 2 zecimale (HALF_UP) înainte de pasul 3, iar chitanța conține suma rotunjită.
 
 Se respinge la **primul** pas eșuat. O respingere nu modifică niciun sold și este memorată sub același `requestId`.
 
@@ -104,12 +107,13 @@ Efecte:
 `getHistory(accountId)` returnează, în ordinea producerii, câte o intrare pentru fiecare eveniment care a implicat contul:
 
 - Fiecare cerere procesată produce câte o intrare pentru fiecare cont **existent** implicat: `DEPOSIT` → `to`; `WITHDRAWAL` → `from`; `TRANSFER` și `EXCHANGE` → ambele.
-- `event`: `COMPLETED`, `REJECTED` sau `CANCELLED`. La respingere, `detail` = codul motivului; la anulare, `detail` = motivul anulării.
+- `event`: `COMPLETED`, `REJECTED` sau `CANCELLED`. La respingere, `detail` = codul motivului; la anulare, `detail` = motivul anulării; la finalizare, `detail` = `null`.
+- O anulare respinsă nu produce intrări în istoric.
 - Cererile idempotente (repetate) nu produc intrări noi.
 - Cont inexistent → listă goală.
 - Intrarea conține: moment, `requestId`, cont, eveniment, detaliu.
 
-Observație: în varianta A acest istoric este implementat prin `Decorator`/`Observer` (audit), iar în varianta B prin liste și `System.out` împrăștiate în cod; comparația de la H5 măsoară acoperirea lui.
+Observație: în varianta A acest istoric este implementat prin `Observer` (`HistoryLog`, anunțat de serviciu după fiecare eveniment), iar în varianta B printr-o listă internă, completată prin apeluri directe la `addHistory`; comparația de la H5 măsoară acoperirea lui.
 
 ## 8. Concurență
 
@@ -126,14 +130,36 @@ Orice implementare primește un `java.time.Clock` la construire (implicit `Clock
 
 ## 11. Aliniere cu codul existent
 
-Codul din `fintx-spec`, `fintx-contract` și `fintx-bad` urmează această specificație:
+Proiectul are trei module Maven. Ambele variante implementează această specificație și trec aceleași teste:
 
-| Cerință | Unde este implementată |
+| Modul | Conținut |
 |---|---|
-| Tip `EXCHANGE`, cursuri, comision de schimb, coduri `SAME_CURRENCY` și `CANCEL_WINDOW_EXPIRED` | `Codes`, `BadTransactionManager` |
-| `getHistory` și `HistoryEntry` (au înlocuit `getAudit` și `AuditRecord`) | `TransactionService`, `HistoryEntry`, teste |
-| Ceas injectabil (`Clock`) | constructorul `BadTransactionManager(Clock)`; `create(Clock)` și `MutableClock` în teste |
-| Anulare în 24 h | `BadTransactionManager.cancel` |
-| Teste noi: schimb valutar, fereastra de anulare, istoric pentru `EXCHANGE`, monedă necunoscută, resetarea limitei zilnice, expirarea ferestrei de fraudă | `TransactionServiceContractTest` |
+| `pattern` | Varianta A, cu șabloane de proiectare; clasa principală este `PatternsTransactionService` |
+| `antipattern` | Varianta B, cu toată logica într-o singură clasă (God Class), `BankingPlatform` |
+| `tests` | Testele JUnit comune, rulate pentru ambele variante |
 
-Rămâne de făcut: varianta A (`fintx-patterns`) trebuie să implementeze aceeași specificație și să treacă aceleași teste.
+Nu există o interfață comună `TransactionService` în cod. Cele două clase principale au aceleași operații publice (`openAccount`, `process`, `cancel`, `getAccount`, `getHistory`), dar fiecare variantă are propriile tipuri de date. În teste, interfața `Bank`, cu implementările `PatternBank` și `AntipatternBank`, le aduce la o formă comună.
+
+| Cerință | Varianta A (`pattern`) | Varianta B (`antipattern`) |
+|---|---|---|
+| Reguli pe tip de tranzacție (validarea conturilor și a monedei, comision, efect, anulare) | `Strategy`: `TransactionHandler`, cu `DepositHandler`, `WithdrawalHandler`, `TransferHandler`, `ExchangeHandler`; `Template Method`: `TwoAccountHandler` | Condiții și `switch`-uri în `BankingPlatform` |
+| Alegerea regulilor după tip | `Factory`: `TransactionHandlerFactory` | Condiții pe `TransactionType` |
+| Cursuri valutare | `Adapter`: `FixedRateFeedAdapter` adaptează `FixedRateFeed` (sursă externă simulată) la `ExchangeRateProvider` | Constante în metoda `rate` |
+| Istoric | `Observer`: `HistoryLog` (istoric) și `ConsoleAuditObserver` (audit în consolă) implementează `TransactionObserver` și primesc `TransactionEvent` | Listă internă și metoda `addHistory` |
+| Stocarea conturilor | `Repository`: `AccountRepository`, `InMemoryAccountRepository` | `HashMap` intern |
+| Sume de bani | Tipul `Money` (sumă și monedă) | `BigDecimal` și metoda `money` |
+| Limită zilnică, fraudă și sold insuficient | `Chain of Responsibility`: `TransactionCheck`, cu `DailyLimitCheck`, `FraudCheck`, `SufficientFundsCheck`, pe ieșirile contului | `checkDailyLimit`, `recentOutgoingCount` și o condiție în `process`, pe toate tranzacțiile |
+| Coduri de respingere | Enumerarea `RejectionReason` | Texte scrise direct în cod |
+| Ceas injectabil (`Clock`) | Constructorul `PatternsTransactionService(Clock)` | Constructorul `BankingPlatform(Clock)` |
+| Concurență | Metode `synchronized` | Metode `synchronized` |
+
+Testele din modulul `tests`:
+
+| Clasă | Rol |
+|---|---|
+| `BankContractTests` | Regulile din această specificație: conturi, procesare, respingeri, anulare, istoric, concurență |
+| `PatternTests`, `AntipatternTests` | Rulează `BankContractTests` pentru fiecare variantă |
+| `PatternDesignTests` | Doar varianta A: `Factory`, `Adapter`, cursuri injectate, `Chain of Responsibility`, `Observer` |
+| `MutableClock` | Ceas controlabil pentru limita zilnică, fraudă și fereastra de anulare |
+
+Rulare: `mvn test` (toate testele) sau `mvn test -Pconcurrency` (doar cele de concurență).
