@@ -13,7 +13,7 @@
     <modules>
         <module>pattern</module>
         <module>antipattern</module>
-        <module>teste</module>
+        <module>tests</module>
     </modules>
 
     <properties>
