@@ -1,4 +1,4 @@
-package src.main.java.org.financiar;
+package org.financiar;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
