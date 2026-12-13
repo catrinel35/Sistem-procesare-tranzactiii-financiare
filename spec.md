@@ -113,7 +113,7 @@ Efecte:
 - Cont inexistent → listă goală.
 - Intrarea conține: moment, `requestId`, cont, eveniment, detaliu.
 
-Observație: în varianta A acest istoric este implementat prin `Observer` (`HistoryLog`, anunțat de serviciu după fiecare eveniment), iar în varianta B printr-o listă internă, completată prin apeluri directe la `addHistory`; comparația de la H5 măsoară acoperirea lui.
+Observație: în varianta A acest istoric este implementat prin `Observer` (`HistoryLog`, anunțat de serviciu după fiecare eveniment), iar în varianta B printr-o listă în fiecare cont, completată prin apeluri directe la `addHistory`; comparația de la H5 măsoară acoperirea lui.
 
 ## 8. Concurență
 
@@ -145,10 +145,10 @@ Nu există o interfață comună `TransactionService` în cod. Cele două clase 
 | Reguli pe tip de tranzacție (validarea conturilor și a monedei, comision, efect, anulare) | `Strategy`: `TransactionHandler`, cu `DepositHandler`, `WithdrawalHandler`, `TransferHandler`, `ExchangeHandler`; `Template Method`: `TwoAccountHandler` | Condiții și `switch`-uri în `BankingPlatform` |
 | Alegerea regulilor după tip | `Factory`: `TransactionHandlerFactory` | Condiții pe `TransactionType` |
 | Cursuri valutare | `Adapter`: `FixedRateFeedAdapter` adaptează `FixedRateFeed` (sursă externă simulată) la `ExchangeRateProvider` | Constante în metoda `rate` |
-| Istoric | `Observer`: `HistoryLog` (istoric) și `ConsoleAuditObserver` (audit în consolă) implementează `TransactionObserver` și primesc `TransactionEvent` | Listă internă și metoda `addHistory` |
+| Istoric | `Observer`: `HistoryLog` (istoric) și `ConsoleAuditObserver` (audit în consolă) implementează `TransactionObserver` și primesc `TransactionEvent` | Listă în fiecare cont și metoda `addHistory` |
 | Stocarea conturilor | `Repository`: `AccountRepository`, `InMemoryAccountRepository` | `HashMap` intern |
 | Sume de bani | Tipul `Money` (sumă și monedă) | `BigDecimal` și metoda `money` |
-| Limită zilnică, fraudă și sold insuficient | `Chain of Responsibility`: `TransactionCheck`, cu `DailyLimitCheck`, `FraudCheck`, `SufficientFundsCheck`, pe ieșirile contului | `checkDailyLimit`, `recentOutgoingCount` și o condiție în `process`, pe toate tranzacțiile |
+| Limită zilnică, fraudă și sold insuficient | `Chain of Responsibility`: `TransactionCheck`, cu `DailyLimitCheck`, `FraudCheck`, `SufficientFundsCheck`, pe ieșirile contului | `checkDailyLimit`, `recentOutgoingCount` și o condiție în `process`, pe ieșirile contului |
 | Coduri de respingere | Enumerarea `RejectionReason` | Texte scrise direct în cod |
 | Ceas injectabil (`Clock`) | Constructorul `PatternsTransactionService(Clock)` | Constructorul `BankingPlatform(Clock)` |
 | Concurență | Metode `synchronized` | Metode `synchronized` |
