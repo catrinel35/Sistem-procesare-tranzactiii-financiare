@@ -95,7 +95,11 @@ public class Main {
     private static void cancel() {
         String requestId = readLine("Transaction request ID: ");
         String reason = readLine("Cancellation reason: ");
-        System.out.println(BANK.cancel(requestId, reason));
+        try {
+            System.out.println(BANK.cancel(requestId, reason));
+        } catch (IllegalArgumentException ex) {
+            System.out.println("Could not cancel transaction: " + ex.getMessage());
+        }
     }
 
     private static String readLine(String prompt) {
